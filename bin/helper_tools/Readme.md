@@ -427,7 +427,10 @@ python bin/helper_tools/batch_multiverse_qc_reports.py -i /path/to/proc_data --a
 Behavior:
 
 - Searches for
-  `sub-*/ses-*/func/rs-fMRI_niiData/Multiverse_Output/*SIGMA_template_temporal_mean_corrected.nii.gz`.
+  `sub-*/ses-*/func/regr/Multiverse_Output/*_registered_on_SIGMA_template_temporal_mean_corrected.nii.gz`.
+- Accepts exports from both nuisance-regressed and SFRGR inputs. Uses the
+  corrected 0.15 mm temporal means before downsampling so their geometry
+  matches the SIGMA atlas; the 0.3 mm exports are not used for these overlays.
 - Uses `lib/sigma/SIGMA_InVivo_Anatomical_Brain_Atlas.nii.gz` by default;
   `--atlas` can override it.
 - The registration report overlays the complete SIGMA atlas.
