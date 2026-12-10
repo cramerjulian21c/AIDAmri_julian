@@ -439,6 +439,42 @@ Behavior:
 - Writes reports below `<project_dir>/Report/Multiverse/Registration/` and
   `<project_dir>/Report/Multiverse/CC/`.
 
+### `batch_multiverse_specificity_report.py`
+
+Creates an atlas-based S1 connectivity report from final corrected 4D outputs
+on the original SIGMA grid:
+
+```bash
+python bin/helper_tools/batch_multiverse_specificity_report.py -i /path/to/proc_data
+python bin/helper_tools/batch_multiverse_specificity_report.py -i /path/to/proc_data --atlas /path/to/SIGMA_InVivo_Anatomical_Brain_Atlas.nii.gz
+```
+
+- Searches `sub-*/ses-*/func/regr/Multiverse_Output/*_registered_on_SIGMA_template_corrected.nii.gz`;
+  downsampled 0.3 mm files and temporal means are not used.
+- Requires matching spatial dimensions and affines (absolute tolerance `1e-4`);
+  neither the data nor the atlas is resampled.
+- Uses SIGMA labels `521` (left barrel-field S1), `522` (right barrel-field S1),
+  and `502` (right primary cingular cortex, ACA).
+- Calculates Pearson correlations of ROI mean time courses for bilateral S1,
+  left S1–right ACA and right S1–right ACA. All available frames are used,
+  without additional filtering, regression or trimming.
+- Applies [Grandjean's classification](https://github.com/grandjeanlab/multiverse/blob/main/specificity.md)
+  separately for each S1–ACA pair, using bilateral S1 as the reference:
+  `no` if both absolute r values are below 0.1; `specific` if S1 > 0.1 and
+  ACA < 0.1; `non-specific` if S1 < 0.1 and ACA > 0.1; otherwise `spurious`.
+  Comparisons are strict and evaluated in that order, including for negative r.
+  These atlas parcels are not established as identical to the consortium seed masks.
+- Writes `multiverse_specificity_report.html`, `multiverse_specificity.tsv`,
+  `specificity_S1_L.png` and `specificity_S1_R.png` below
+  `<project_dir>/Report/Multiverse/Specificity/`. The HTML includes two scatterplots,
+  category counts and all scan results; the TSV retains full numeric precision.
+- Keeps sessions and source files separate. No automatic QC selection is applied.
+  Invalid scans remain in the table with an error reason and are excluded from
+  valid counts. Empty ROIs, constant/non-finite time courses and geometry errors
+  are rejected. No time points are silently removed.
+- Exit code is `0` when all discovered scans succeed, `1` for scan errors or an
+  empty batch, and `2` for invalid command arguments or project/atlas inputs.
+
 ## T2 Cropping
 
 ### `crop_T2.py`
