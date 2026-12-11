@@ -346,16 +346,18 @@ def apply_inverse_composite_transformation(
     files_list,
     func_folder,
     sigma_template_address,
+    registration_input,
 ):
     """
     Transform fMRI files into SIGMA space and refine the alignment rigidly.
 
-    Each input is BET-masked, provisionally transformed with the inverse
-    composite transformation and temporally averaged. A rigid residual
-    correction is estimated between that mean and the SIGMA template, composed
-    with the original inverse transform, and applied once to the native masked
-    4D data. The corrected 4D image and its temporal mean are finally resampled
-    to a 0.3 mm isotropic grid.
+    The native EPI_mcf_st_f registration input is BET-masked, provisionally
+    transformed and temporally averaged to estimate the rigid correction.
+    That correction is composed with the original inverse transform and applied
+    once to each already masked export input (nuisance-regressed or SFRGR),
+    without masking those inputs again.
+    The corrected 4D image and its temporal mean are finally resampled to a
+    0.3 mm isotropic grid.
     """
     transformed_files = []
 
@@ -385,12 +387,15 @@ def apply_inverse_composite_transformation(
 
     # The composite transform was estimated on the 3D fMRI BET reference.
     # It is valid for the 4D data only if their spatial grids are identical.
-    masked_files = []
+    validate_spatial_geometry(registration_input, registration_reference)
     for input_file in files_list:
+        validate_spatial_geometry(input_file, registration_input)
         validate_spatial_geometry(input_file, registration_reference)
-        masked_files.append(
-            apply_bet_mask(input_file, bet_mask_file, output_directory)
-        )
+
+    print(f"Rigid registration estimated from: {registration_input}")
+    masked_registration_input = apply_bet_mask(
+        registration_input, bet_mask_file, output_directory
+    )
 
     # Matrixcomp_rsfMRI maps fMRI reference coordinates into SIGMA floating
     # coordinates. Invert the complete (affine + non-linear) transform and
@@ -406,29 +411,31 @@ def apply_inverse_composite_transformation(
         check=True,
     )
 
-    for input_file, masked_file in tqdm(
-        zip(files_list, masked_files),
+    for input_file in tqdm(
+        files_list,
         total=len(files_list),
         desc="Applying transformations",
         unit="file",
     ):
+        print(f"Applying combined transformation to: {input_file}")
         input_stem = nifti_stem(input_file)
+        registration_stem = nifti_stem(registration_input)
         provisional_file = os.path.join(
             output_directory,
-            input_stem + "_registered_on_SIGMA_template.nii.gz",
+            registration_stem + "_registered_on_SIGMA_template.nii.gz",
         )
         provisional_mean = os.path.join(
             output_directory,
-            input_stem
+            registration_stem
             + "_registered_on_SIGMA_template_temporal_mean.nii.gz",
         )
         second_registration = os.path.join(
             output_directory,
-            input_stem + "_registered_on_SIGMA_template_2nd_reg.nii.gz",
+            registration_stem + "_registered_on_SIGMA_template_2nd_reg.nii.gz",
         )
         second_affine = os.path.join(
             output_directory,
-            input_stem + "_registered_on_SIGMA_template_2nd_aff.txt",
+            registration_stem + "_registered_on_SIGMA_template_2nd_aff.txt",
         )
         corrected_transform = os.path.join(
             output_directory,
@@ -454,14 +461,14 @@ def apply_inverse_composite_transformation(
             + "_registered_on_SIGMA_template_temporal_mean_corrected_resampled_0p3mm.nii.gz",
         )
 
-        # First transform: create a provisional 4D image in SIGMA space.
+        # Estimate alignment from the pre-SFRGR EPI, independently of denoising.
         subprocess.run(
             [
                 "reg_resample",
                 "-ref",
                 sigma_template_address,
                 "-flo",
-                masked_file,
+                masked_registration_input,
                 "-trans",
                 inverse_composite,
                 "-res",
@@ -507,7 +514,7 @@ def apply_inverse_composite_transformation(
             check=True,
         )
 
-        # Generate the final 4D result directly from the native BET-masked data
+        # Generate the final 4D result directly from the already masked input
         # so that it undergoes only one spatial interpolation in the final path.
         subprocess.run(
             [
@@ -515,7 +522,7 @@ def apply_inverse_composite_transformation(
                 "-ref",
                 sigma_template_address,
                 "-flo",
-                masked_file,
+                input_file,
                 "-trans",
                 corrected_transform,
                 "-res",
@@ -612,6 +619,12 @@ def process_subject(subject_path, template_path):
 
     epi_file = epi_files[0]
     func_root = os.path.join(subject_path, "func")
+    registration_input = find_single_file(
+        os.path.join(
+            func_root, "rs-fMRI_niiData", "*_EPI_mcf_st_f.nii.gz"
+        ),
+        "pre-SFRGR EPI time series for rigid registration",
+    )
     tracker = start_output_tracking(func_root, "func", "multiverse_output")
 
     try:
@@ -619,6 +632,7 @@ def process_subject(subject_path, template_path):
             files_list=[epi_file],
             func_folder=func_folder,
             sigma_template_address=template_path,
+            registration_input=registration_input,
         )
 
         if not registered_files:
@@ -674,8 +688,9 @@ def main_batch(root_folder, template_path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=(
-            "Register BET-masked 4D fMRI data to a SIGMA template, refine the "
-            "alignment rigidly, compute temporal mean images and resample the "
+            "Register BET-masked 4D fMRI data to a SIGMA template, estimate "
+            "rigid refinement from the pre-SFRGR EPI_mcf_st_f time series, "
+            "compute temporal mean images and resample the "
             "corrected outputs to 0.3 mm isotropic resolution."
         )
     )
