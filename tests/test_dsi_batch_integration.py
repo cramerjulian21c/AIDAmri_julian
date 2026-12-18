@@ -28,16 +28,17 @@ from common import artifact_manifest
 class DsiBatchIntegrationTests(unittest.TestCase):
     def test_batch_calls_main_and_tracking_for_presets_custom_values_and_legacy(self):
         scenarios = [
-            (None, '0', False, False, 'dti'),
-            (['mouse'], '0', False, False, 'dti'),
-            (['AIDAmriv2_set'], '0.2', False, False, 'gqi'),
-            (['tract_count=1000', 'step_size=0.05'], 'auto', True, False, 'dti'),
-            (('step_size=0.05', 'tract_count=1000'), 'auto', False, True, 'gqi'),
+            (None, '0', False, False, None, 'dti'),
+            (['mouse'], '0', False, True, None, 'dti'),
+            (['AIDAmriv2_set'], '0.2', False, False, None, 'gqi'),
+            (['tract_count=1000', 'step_size=0.05'], 'auto', True, False, None, 'dti'),
+            (('step_size=0.05', 'tract_count=1000'), 'auto', False, True, 'patch2self', 'gqi'),
         ]
         cwd = os.getcwd()
         self.addCleanup(os.chdir, cwd)
-        for values, isotropic, legacy, denoised, method in scenarios:
-            with self.subTest(values=values, isotropic=isotropic, legacy=legacy, denoised=denoised), \
+        for values, isotropic, legacy, denoised, denoiser, method in scenarios:
+            with self.subTest(values=values, isotropic=isotropic, legacy=legacy, denoised=denoised,
+                              denoiser=denoiser), \
                     tempfile.TemporaryDirectory(prefix='dsi batch ') as tmp:
                 folder = Path(tmp) / 'sub-01/ses-01/dwi'
                 folder.mkdir(parents=True)
@@ -52,6 +53,8 @@ class DsiBatchIntegrationTests(unittest.TestCase):
                 (folder / 'scan_AnnoSplit_parental.txt').write_text('1 Motor\n')
                 if denoised:
                     shutil.copyfile(image, folder / 'scan_P2SDenoised.nii.gz')
+                if denoiser == 'patch2self':
+                    shutil.copyfile(image, folder / 'another_MR3Denoised.nii.gz')
                 calls = []
                 source_inputs = []
 
@@ -85,6 +88,8 @@ class DsiBatchIntegrationTests(unittest.TestCase):
                 def child(command, datatype, step):
                     argv = shlex.split(command)
                     self.assertEqual(argv[:2], ['python', 'dsi_main.py'])
+                    expected = folder / 'scan_P2SDenoised.nii.gz' if denoised else image
+                    self.assertEqual(argv[argv.index('-i') + 1], str(expected))
                     with patch.object(sys, 'argv', argv[1:]):
                         runpy.run_path(str(SCRIPT_DIR / '3.2_DTIConnectivity/dsi_main.py'), run_name='__main__')
                     return 0
@@ -93,7 +98,7 @@ class DsiBatchIntegrationTests(unittest.TestCase):
                     'num_processes': 3, 'dsi_track_param': values,
                     'dsi_make_isotropic': isotropic, 'dsi_legacy': legacy,
                     'dsi_skip_motion_correction': True, 'dsi_recon_method': method,
-                    'dwi_denoiser': 'patch2self' if denoised else None,
+                    'dwi_denoiser': denoiser,
                 }
                 with patch.object(batchProc, 'run_subprocess', side_effect=child), \
                         patch.object(dsi_tools, 'srcgen', autospec=True, side_effect=reconstruct), \

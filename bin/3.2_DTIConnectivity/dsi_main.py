@@ -87,7 +87,7 @@ if __name__ == '__main__':
     requiredNamed = parser.add_argument_group('Required named arguments')
     requiredNamed.add_argument('-i',
                                '--file-in',
-                               help = 'path to the raw NIfTI DTI file (ends with *dwi.nii.gz)',
+                               help='Path to the raw or denoised DWI NIfTI to process.',
                                required=True
                                )
     parser.add_argument('-b',
@@ -222,12 +222,8 @@ if __name__ == '__main__':
     brain_mask_file = mask_candidates[0]
     dwi_output_anchor = args.file_in
 
-    # Prefer denoised DWI data when the preprocessing step created it.
     dwi_input_file = args.file_in
-    if os.path.exists(dwi_dir):
-        denoised = sorted(glob.glob(os.path.join(dwi_dir, '*Denoised.nii*')))
-        if denoised:
-            dwi_input_file = denoised[0]
+    print(f"Using DWI input: {dwi_input_file}")
 
     if os.path.exists(motion_correction_dir):
         shutil.rmtree(motion_correction_dir)

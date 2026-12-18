@@ -482,13 +482,27 @@ def executeScripts(currentPath_wData, dataFormat, step, cfg):
                     errorList.append(message)
                 os.chdir(cwd)
             elif step == "process":
-                currentFile = sorted(currentPath_wData.glob("*dwi.nii.gz"))
                 if cfg.get("dwi_denoiser") == "patch2self":
                     currentFile = sorted(currentPath_wData.glob("*P2SDenoised.nii.gz"))
                     if not currentFile:
                         currentFile = sorted(currentPath_wData.glob("*Patch2SelfDenoised.nii.gz"))
                 elif cfg.get("dwi_denoiser") == "mrtrix3":
                     currentFile = sorted(currentPath_wData.glob("*MR3Denoised.nii.gz"))
+                else:
+                    currentFile = sorted(
+                        path for path in currentPath_wData.glob("*Denoised.nii*")
+                        if path.name.endswith((".nii", ".nii.gz")) and path.is_file()
+                    )
+                    if len(currentFile) > 1:
+                        candidates = ", ".join(path.name for path in currentFile)
+                        logging.error(
+                            "Multiple denoised DWI inputs in %s: %s. Specify --dwi-denoiser.",
+                            currentPath_wData, candidates,
+                        )
+                        return [(get_study_id_from_path(currentPath_wData),
+                                 get_session_from_path(currentPath_wData), dataFormat, step)]
+                    if not currentFile:
+                        currentFile = sorted(currentPath_wData.glob("*dwi.nii.gz"))
                 # Appends optional (fa0, nii_gz) flags to DTI main process if passed
                 if len(currentFile)>0:
                     # Pull values from cfg (with defaults)
